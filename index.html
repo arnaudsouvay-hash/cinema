@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Cinéma</title>
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:16px;background:#a92012;color:#fff;font:16px/1.5 system-ui,sans-serif}
+form{width:min(100%,380px)}h1{font-size:32px;margin:0 0 20px}label{display:block}
+#p{display:block;width:100%;height:48px;margin:6px 0 14px;padding:0 12px;font:inherit;border:0;border-radius:3px;background:#fff;color:#171313}
+.r{display:flex;gap:10px;align-items:center;min-height:44px}.r input{width:20px;height:20px}
+button{width:100%;height:48px;margin-top:10px;font:600 16px system-ui,sans-serif;border:0;border-radius:3px;background:#171313;color:#fff}
+:focus-visible{outline:3px solid #fff;outline-offset:2px}p{min-height:24px}
+</style></head><body>
+<form id="f"><h1>Cinéma</h1><label>Phrase de passe<input id="p" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
+<label class="r"><input id="v" type="checkbox"> Afficher ce que je tape</label>
+<label class="r"><input id="m" type="checkbox"> Mémoriser sur cet appareil</label><button>Ouvrir</button><p id="e" role="status"></p></form>
+<script>
+{
+const $=i=>document.getElementById(i),K='cinema-cle',b=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),t=s=>btoa(String.fromCharCode(...s));
+const store={get(){try{return localStorage.getItem(K)}catch{}},set(v){try{localStorage.setItem(K,v)}catch{}},del(){try{localStorage.removeItem(K)}catch{}}};
+const data=fetch('donnees.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('reseau');return r.json()});
+data.catch(()=>{$('e').textContent='Données inaccessibles. Recharge la page.'});
+const derive=async(p,d)=>new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:b(d.sel),iterations:d.tours},await crypto.subtle.importKey('raw',new TextEncoder().encode(p.normalize('NFC')),'PBKDF2',false,['deriveBits']),256));
+const open_=async(raw,d)=>{
+ const k=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
+ const z=await crypto.subtle.decrypt({name:'AES-GCM',iv:b(d.iv)},k,b(d.texte));
+ return new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('gzip'))).text()};
+const show=h=>{document.open();document.write(h);document.close()};
+$('v').addEventListener('change',()=>{$('p').type=$('v').checked?'text':'password'});
+// Accepte aussi majuscules, espaces, tirets typographiques ou absents du mot de passe généré.
+const forms=s=>{s=s.trim();const c=s.toLowerCase().replace(/[^a-z0-9]/g,'');return [...new Set([s,...(c.length==20?[c.match(/.{4}/g).join('-')]:[])])]};
+(async()=>{const s=store.get();if(!s)return;const d=await data;try{show(await open_(b(s),d))}catch{store.del()}})().catch(()=>{});
+$('f').addEventListener('submit',async e=>{e.preventDefault();$('e').textContent='Ouverture…';
+ let k,h;
+ try{
+  if(!window.crypto?.subtle||!window.DecompressionStream){$('e').textContent='Ce navigateur est trop ancien pour ouvrir la page. Mets-le à jour ou essaie-en un autre.';return}
+  const d=await data;
+  for(const x of forms($('p').value)){k=await derive(x,d);try{h=await open_(k,d);break}catch(err){if(err.name!='OperationError')throw err}}
+ }catch(x){$('e').textContent=x.message=='reseau'?'Données inaccessibles. Recharge la page.':'Erreur technique : '+x.name+' '+x.message;return}
+ if(!h){$('e').textContent='Phrase incorrecte.';return}
+ if($('m').checked)store.set(t(k));show(h)
+});
+}
+</script></body></html>
